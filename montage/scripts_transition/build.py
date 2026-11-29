@@ -127,30 +127,32 @@ def render_pieces(t, dt_blur):
     return acc, glow
 
 # ---------------------------------------------------------------- timeline & effets
-SLOW_A, SLOW_B, SLOW = 4.00, 4.30, 0.35        # ralenti (temps source B) autour du tir
-KILL_SRC = 4.15
+SLOW_A, SLOW_B, SLOW = 4.05, 4.32, 0.33        # ralenti (temps source B) : lunette sur l'ennemi + tir
+KILL_SRC = 4.22
+JUMP = 3.95                                    # après le clip de la lunette : on saute direct à la visée
+PRE = T_LOCK - T_CUT                           # temps passé à courir sur la map 2 avant le clip
 def b_src_time(tb):
-    """tb : temps écoulé depuis la coupe (sortie) -> temps source dans B (commence à 1,8 s)"""
-    s = 1.8 + tb
+    if tb < PRE: return 1.8 + tb
+    s = JUMP + (tb - PRE)
     if s <= SLOW_A: return s
     d = (SLOW_B - SLOW_A) / SLOW
     if s <= SLOW_A + d: return SLOW_A + (s - SLOW_A) * SLOW
     return SLOW_B + (s - SLOW_A - d)
-DUR = T_CUT + (4.74 - 1.8) + (SLOW_B - SLOW_A) * (1 / SLOW - 1)
-KILL_OUT = T_CUT + (SLOW_A - 1.8) + (KILL_SRC - SLOW_A) / SLOW
+DUR = T_LOCK + (SLOW_A - JUMP) + (SLOW_B - SLOW_A) / SLOW + (4.74 - SLOW_B)
+KILL_OUT = T_LOCK + (SLOW_A - JUMP) + (KILL_SRC - SLOW_A) / SLOW
 N = int(DUR * FPS)
 print('duree', round(DUR, 2), 'kill a', round(KILL_OUT, 2), flush=True)
 
 def shake_at(t):
     v = 0
-    for t0, a in [(CFG['3_canon']['lock'], 9), (CFG['4_rail']['lock'], 9), (T_LOCK, 22), (KILL_OUT, 26), (CFG['1_base_mains']['lock'], 6)]:
+    for t0, a in [(CFG['3_canon']['lock'], 9), (CFG['4_rail']['lock'], 9), (T_LOCK, 22), (KILL_OUT, 34), (CFG['1_base_mains']['lock'], 6)]:
         if t >= t0: v += a * math.exp(-(t - t0) / 0.07)
     return v
 
 def flash_at(t):
     f = 0
     if T_LOCK - 0.06 <= t: f += 0.95 * math.exp(-max(0, t - T_LOCK) / 0.07) * min(1, (t - T_LOCK + 0.06) / 0.06)
-    if t >= KILL_OUT: f += 0.55 * math.exp(-(t - KILL_OUT) / 0.06)
+    if t >= KILL_OUT: f += 0.7 * math.exp(-(t - KILL_OUT) / 0.06)
     for k in ['3_canon', '4_rail']:
         t0 = CFG[k]['lock']
         if t >= t0: f += 0.22 * math.exp(-(t - t0) / 0.05)
@@ -189,7 +191,7 @@ for f in range(N):
             bg = zoom_blur(zoom(bg, 1 + 0.45 * e), 0.22 * e)
         if abs(t - KILL_OUT) < 0.25:              # punch au tir
             k = math.exp(-abs(t - KILL_OUT) / 0.08)
-            bg = zoom_blur(zoom(bg, 1 + 0.06 * k), 0.05 * k)
+            bg = zoom_blur(zoom(bg, 1 + 0.10 * k), 0.08 * k)
     o = bg.astype(np.float32)
     if t < T_LOCK + 0.03:
         lay, glow = render_pieces(t, 1 / FPS)
@@ -226,7 +228,7 @@ aA = aud('A.mov', 0, T_CUT); aB = aud('B.mov', 1.8, 4.75)
 i0, i1 = sec(SLOW_A - 1.8), sec(SLOW_B - 1.8)
 seg = aB[i0:i1]; n2 = int(len(seg) / SLOW)
 slow = np.stack([np.interp(np.linspace(0, len(seg) - 1, n2), np.arange(len(seg)), seg[:, c]) for c in range(2)], 1).astype(np.float32)
-aB2 = np.concatenate([aB[:i0], slow, aB[i1:]])
+aB2 = np.concatenate([aB[:sec(PRE)], aB[sec(JUMP - 1.8):i0], slow, aB[i1:]])
 Y = np.zeros((sec(DUR) + SR, 2), np.float32)
 Y[:len(aA)] += aA * 0.8
 Y[sec(T_CUT):sec(T_CUT) + len(aB2)] += aB2[:len(Y) - sec(T_CUT)] * 0.9
